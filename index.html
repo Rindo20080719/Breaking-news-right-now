@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ただいま速報中！</title>
+<script defer src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  font-family: 'Hiragino Kaku Gothic Pro', 'Meiryo', sans-serif;
+  background: #000;
+  overflow: hidden;
+  width: 100vw;
+  height: 100vh;
+}
+
+/* ===== 共通パーツ ===== */
+.screen {
+  display: none;
+  width: 100vw;
+  height: 100vh;
+  position: relative;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.screen.active { display: flex; }
+
+/* 規制線テープ（上下） */
+.caution-tape {
+  position: absolute;
+  left: 0;
+  width: 200%;
+  height: 60px;
+  background: url('assets/caution-tape.png') repeat-x;
+  background-size: auto 100%;
+  z-index: 10;
+}
+.caution-tape.top { top: 0; animation: scrollTape 12s linear infinite; }
+.caution-tape.bottom { bottom: 0; animation: scrollTape 12s linear infinite; }
+@keyframes scrollTape {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+
+/* 赤ライン */
+.red-line {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  height: 6px;
+  background: #e00;
+  z-index: 11;
+}
+.red-line.top { top: 60px; }
+.red-line.bottom { bottom: 60px; }
+
+/* 白い中央エリア */
+.content-area {
+  position: absolute;
+  top: 66px;
+  bottom: 66px;
+  left: 0;
+  right: 0;
+  background: #fff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  z-index: 5;
+}
+
+/* ===== タイトル画面 ===== */
+#title-screen .logo {
+  width: min(80vw, 600px);
+  margin-bottom: 20px;
+}
+
+.btn {
+  background: #fff;
+  border: 3px solid #222;
+  border-radius: 999px;
+  padding: 16px 48px;
+  font-size: clamp(18px, 4vw, 28px);
+  font-weight: bold;
+  cursor: pointer;
+  transition: transform 0.1s, background 0.1s;
+  z-index: 20;
+}
+.btn:hover { background: #f0f0f0; transform: scale(1.05); }
+.btn:active { transform: scale(0.97); }
+
+/* ===== 設定画面 ===== */
+.settings-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: min(85vw, 600px);
+}
+
+.mode-toggle {
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+  margin-bottom: 10px;
+}
+.mode-btn {
+  padding: 10px 24px;
+  border: 3px solid #222;
+  border-radius: 999px;
+  background: #fff;
+  font-size: 16px;
+  font-weight: bold;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.mode-btn.active {
+  background: #222;
+  color: #fff;
+}
+
+.input-row {
+  display: flex;
+  align-items: center;
+  background: #fff;
+  border: 3px solid #222;
+  border-radius: 999px;
+  padding: 12px 24px;
+  font-size: clamp(16px, 3.5vw, 24px);
+  font-weight: bold;
+}
+.input-row label {
+  white-space: nowrap;
+  min-width: 5em;
+}
+.input-row input {
+  flex: 1;
+  border: none;
+  outline: none;
+  font-size: inherit;
+  font-weight: bold;
+  background: transparent;
+}
+.input-row input::placeholder { color: #bbb; }
+.input-row.disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+/* ===== カメラ画面 ===== */
+#camera-screen {
+  background: #000;
+}
+#camera-screen .content-area {
+  background: #000;
+  overflow: hidden;
+}
+
+#video-container {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+#video-container video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);
+}
+#video-container canvas {
+  position: absolute;
+  top: 0; left: 0;
+  width: 100%;
+  height: 100%;
+}
+
+
+/* ローディング */
+#loading-overlay {
+  position: fixed;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+  background: rgba(0,0,0,0.85);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  z-index: 999;
+  color: #fff;
+  font-size: 20px;
+}
+#loading-overlay.active { display: flex; }
+.spinner {
+  width: 48px; height: 48px;
+  border: 5px solid rgba(255,255,255,0.3);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+  margin-bottom: 16px;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* 悪い顔検出フィードバック */
+#detection-status {
+  position: absolute;
+  top: 76px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  background: rgba(0,0,0,0.7);
+  color: #fff;
+  padding: 8px 20px;
+  border-radius: 999px;
+  font-size: 14px;
+  display: none;
+}
+
+/* カメラ画面は全画面 */
+#camera-screen .content-area {
+  top: 0 !important;
+  bottom: 0 !important;
+  background: #000;
+}
+/* 結果画面 */
+#result-screen {
+  background: #000;
+}
+#result-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+}
+#result-buttons {
+  position: absolute;
+  bottom: 30px;
+  right: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  z-index: 30;
+}
+
+/* リトライ・保存ボタン */
+.action-btn {
+  padding: 12px 32px;
+  border-radius: 999px;
+  border: 3px solid #fff;
+  background: rgba(0,0,0,0.6);
+  color: #fff;
+  font-size: 18px;
+  font-weight: bold;
+  cursor: pointer;
+}
+.action-btn:hover { background: rgba(255,255,255,0.2); }
+</style>
+</head>
+<body>
+
+<!-- ローディング -->
+<div id="loading-overlay">
+  <div class="spinner"></div>
+  <div>顔認識モデルを読み込み中...</div>
+</div>
+
+<!-- ===== タイトル画面 ===== -->
+<div id="title-screen" class="screen active">
+  <div class="caution-tape top"></div>
+  <div class="red-line top"></div>
+  <div class="content-area">
+    <img src="assets/logo.png" alt="ただいま速報中！" class="logo">
+    <button class="btn" id="start-btn">悪い顔をする</button>
+  </div>
+  <div class="red-line bottom"></div>
+  <div class="caution-tape bottom"></div>
+</div>
+
+<!-- ===== 設定画面 ===== -->
+<div id="settings-screen" class="screen">
+  <div class="caution-tape top"></div>
+  <div class="red-line top"></div>
+  <div class="content-area">
+    <div class="settings-form">
+      <div class="mode-toggle">
+        <button class="mode-btn active" data-mode="manual">自分で設定</button>
+        <button class="mode-btn" data-mode="random">ランダム</button>
+      </div>
+      <div class="input-row">
+        <label>容疑者名：</label>
+        <input type="text" id="input-name" placeholder="山田 太郎">
+      </div>
+      <div class="input-row" id="row-address">
+        <label>住所：</label>
+        <input type="text" id="input-address" placeholder="東京都渋谷区">
+      </div>
+      <div class="input-row" id="row-job">
+        <label>職業：</label>
+        <input type="text" id="input-job" placeholder="会社員">
+      </div>
+      <div class="input-row" id="row-age">
+        <label>年齢：</label>
+        <input type="number" id="input-age" placeholder="25" min="1" max="120">
+      </div>
+      <div style="text-align:center; margin-top:8px;">
+        <button class="btn" id="go-camera-btn">悪い顔をする</button>
+      </div>
+    </div>
+  </div>
+  <div class="red-line bottom"></div>
+  <div class="caution-tape bottom"></div>
+</div>
+
+<!-- ===== カメラ画面 ===== -->
+<div id="camera-screen" class="screen">
+  <div class="content-area" style="top:0;bottom:0;">
+    <div id="video-container">
+      <video id="video" autoplay playsinline></video>
+      <canvas id="overlay-canvas"></canvas>
+    </div>
+    <div id="detection-status">顔を検出しています...</div>
+  </div>
+</div>
+
+<!-- ===== 結果画面 ===== -->
+<div id="result-screen" class="screen">
+  <canvas id="result-canvas"></canvas>
+  <div id="result-buttons">
+    <button class="action-btn" id="retry-btn">もう一度</button>
+    <button class="action-btn" id="save-btn">保存する</button>
+  </div>
+</div>
+
+<script>
+// ===== データ =====
+const RANDOM_ADDRESSES = [
+  '東京都新宿区', '大阪府大阪市', '北海道札幌市', '福岡県福岡市',
+  '愛知県名古屋市', '京都府京都市', '神奈川県横浜市', '新潟県妙高市',
+  '宮城県仙台市', '広島県広島市', '沖縄県那覇市', '埼玉県さいたま市',
+  '千葉県千葉市', '兵庫県神戸市', '静岡県静岡市', '長野県長野市',
+  '石川県金沢市', '熊本県熊本市', '岡山県岡山市', '鹿児島県鹿児島市'
+];
+const RANDOM_JOBS = [
+  '会社員', '学生', '無職', '自営業', 'アルバイト', '公務員',
+  'フリーランス', 'YouTuber', '配信者', 'プログラマー',
+  '飲食店経営', '運送業', '建設作業員', '美容師', '漫画家',
+  'お笑い芸人', '俳優', 'ミュージシャン', 'プロゲーマー', '探偵'
+];
+
+const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+const randAge = () => Math.floor(Math.random() * 50) + 15;
+
+// ===== 画面管理 =====
+const screens = document.querySelectorAll('.screen');
+function showScreen(id) {
+  screens.forEach(s => s.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+}
+
+// ===== 設定モード =====
+let settingsMode = 'manual';
+const modeBtns = document.querySelectorAll('.mode-btn');
+modeBtns.forEach(btn => {
+  btn.addEventListener('click', () => {
+    settingsMode = btn.dataset.mode;
+    modeBtns.forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+
+    const isRandom = settingsMode === 'random';
+    ['row-address', 'row-job', 'row-age'].forEach(id => {
+      document.getElementById(id).classList.toggle('disabled', isRandom);
+    });
+  });
+});
+
+// ===== タイトル → 設定 =====
+document.getElementById('start-btn').addEventListener('click', () => {
+  showScreen('settings-screen');
+});
+
+// ===== 設定 → カメラ =====
+document.getElementById('go-camera-btn').addEventListener('click', () => {
+  startCamera();
+});
+
+// ===== カメラ =====
+const video = document.getElementById('video');
+const canvas = document.getElementById('overlay-canvas');
+const ctx = canvas.getContext('2d');
+let stream = null;
+let detecting = false;
+let badFaceDetected = false;
+let detectedFaceBox = null; // 検出した顔の位置
+
+async function startCamera() {
+  showScreen('camera-screen');
+  const loading = document.getElementById('loading-overlay');
+  loading.classList.add('active');
+
+  try {
+    // モデル読み込み
+    const MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.12/model/';
+    await Promise.all([
+      faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
+      faceapi.nets.faceExpressionNet.loadFromUri(MODEL_URL)
+    ]);
+
+    // カメラ起動
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } }
+    });
+    video.srcObject = stream;
+    await video.play();
+
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+
+    loading.classList.remove('active');
+    document.getElementById('detection-status').style.display = 'block';
+    detecting = true;
+    badFaceDetected = false;
+    detectLoop();
+  } catch (e) {
+    loading.classList.remove('active');
+    alert('カメラまたはモデルの読み込みに失敗しました: ' + e.message);
+  }
+}
+
+async function detectLoop() {
+  if (!detecting) return;
+
+  const detections = await faceapi
+    .detectAllFaces(video, new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.4 }))
+    .withFaceExpressions();
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  if (detections.length > 0) {
+    const expr = detections[0].expressions;
+    const badScore = (expr.angry || 0) + (expr.disgusted || 0) * 0.8 + (expr.fearful || 0) * 0.3;
+
+    const status = document.getElementById('detection-status');
+
+    if (badScore > 0.4 && !badFaceDetected) {
+      badFaceDetected = true;
+      detecting = false;
+      detectedFaceBox = detections[0].detection.box;
+      status.style.display = 'none';
+      showNewsOverlay();
+      return;
+    } else if (badScore > 0.2) {
+      status.textContent = 'もっと悪い顔をして！';
+      status.style.background = 'rgba(200,100,0,0.8)';
+    } else {
+      status.textContent = '悪い顔をしてください...';
+      status.style.background = 'rgba(0,0,0,0.7)';
+    }
+  }
+
+  requestAnimationFrame(detectLoop);
+}
+
+function showNewsOverlay() {
+  const name = document.getElementById('input-name').value || '名無し';
+  let address, job, age;
+
+  if (settingsMode === 'random') {
+    address = pick(RANDOM_ADDRESSES);
+    job = pick(RANDOM_JOBS);
+    age = randAge();
+  } else {
+    address = document.getElementById('input-address').value || pick(RANDOM_ADDRESSES);
+    job = document.getElementById('input-job').value || pick(RANDOM_JOBS);
+    age = document.getElementById('input-age').value || randAge();
+  }
+
+  captureInfo = { name, address, job, ageText: `容疑者（${age}）` };
+
+  // 悪い顔検出 → 即キャプチャ
+  captureResult();
+}
+
+// ===== スクリーンショット =====
+// 保存用の情報（showNewsOverlayで設定される）
+let captureInfo = { name: '', address: '', job: '', ageText: '' };
+
+function captureResult() {
+  const resultCanvas = document.getElementById('result-canvas');
+  const rctx = resultCanvas.getContext('2d');
+
+  // 画面の寸法
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const screenRatio = vw / vh;
+
+  const vidW = video.videoWidth;
+  const vidH = video.videoHeight;
+
+  // === 手順1: ミラー映像を作る ===
+  const mirror = document.createElement('canvas');
+  mirror.width = vidW;
+  mirror.height = vidH;
+  const mctx = mirror.getContext('2d');
+  mctx.translate(vidW, 0);
+  mctx.scale(-1, 1);
+  mctx.drawImage(video, 0, 0);
+
+  // === 手順2: 顔が中央に来るように拡大＆トリミング ===
+  // パソコンの比率に合わせた寸法でcanvasを作る
+  resultCanvas.width = vw;
+  resultCanvas.height = vh;
+
+  let cx, cy, cropW, cropH;
+
+  if (detectedFaceBox) {
+    const fb = detectedFaceBox;
+    // ミラー後の顔の中心
+    cx = vidW - (fb.x + fb.width / 2);
+    cy = fb.y + fb.height / 2;
+    // 顔の高さが出力の50%になるようにcrop範囲を決める
+    cropH = fb.height / 0.5;
+    cropW = cropH * screenRatio;
+  } else {
+    cx = vidW / 2;
+    cy = vidH / 2;
+    cropH = vidH;
+    cropW = cropH * screenRatio;
+  }
+
+  // 映像からはみ出さないように調整
+  if (cropW > vidW) { cropW = vidW; cropH = cropW / screenRatio; }
+  if (cropH > vidH) { cropH = vidH; cropW = cropH * screenRatio; }
+
+  let sx = cx - cropW / 2;
+  let sy = cy - cropH / 2;
+  if (sx < 0) sx = 0;
+  if (sy < 0) sy = 0;
+  if (sx + cropW > vidW) sx = vidW - cropW;
+  if (sy + cropH > vidH) sy = vidH - cropH;
+
+  // === 手順3: トリミングした画像を画面いっぱいに描画 ===
+  rctx.drawImage(mirror, sx, sy, cropW, cropH, 0, 0, vw, vh);
+
+  // ニュースオーバーレイを描画
+  const name = captureInfo.name;
+  const address = captureInfo.address;
+  const job = captureInfo.job;
+  const ageText = captureInfo.ageText;
+
+  // テキスト縁取り描画ヘルパー
+  function strokeText(text, x, y) {
+    rctx.strokeStyle = '#000';
+    rctx.lineWidth = vh * 0.006;
+    rctx.lineJoin = 'round';
+    rctx.strokeText(text, x, y);
+    rctx.fillStyle = '#fff';
+    rctx.fillText(text, x, y);
+  }
+
+  // フォント定義
+  const fontSmall = `bold ${vh * 0.04}px 'Hiragino Kaku Gothic Pro', 'Meiryo', sans-serif`;
+  const fontAddr = `bold ${vh * 0.045}px 'Hiragino Kaku Gothic Pro', 'Meiryo', sans-serif`;
+  const fontBig = `bold ${vh * 0.1}px 'Hiragino Kaku Gothic Pro', 'Meiryo', sans-serif`;
+  const fontBadge = `bold ${vh * 0.06}px 'Hiragino Kaku Gothic Pro', 'Meiryo', sans-serif`;
+
+  // 職業+名前+容疑者の全体幅を計算
+  rctx.font = fontSmall;
+  const jobW = rctx.measureText(job).width;
+  rctx.font = fontBig;
+  const nameW = rctx.measureText(name).width;
+  rctx.font = fontSmall;
+  const ageW = rctx.measureText(ageText).width;
+  const totalW = jobW + 16 + nameW + 16 + ageW;
+
+  // Y座標（下から積み上げ）
+  const bottomMargin = vh * 0.03;
+  const nameLineH = vh * 0.11;
+  const addrLineH = vh * 0.06;
+  const badgeH = vh * 0.07;
+
+  const nameLineY = vh - bottomMargin - nameLineH;
+  const addrLineY = nameLineY - addrLineH;
+  const badgeY = addrLineY - badgeH - vh * 0.01;
+
+  rctx.textBaseline = 'top';
+
+  // 一番下: 職業 + 名前 + 容疑者（中央寄せ、縁取り白文字）
+  const startX = (vw - totalW) / 2;
+
+  rctx.font = fontSmall;
+  strokeText(job, startX, nameLineY + nameLineH * 0.45);
+
+  rctx.font = fontBig;
+  strokeText(name, startX + jobW + 16, nameLineY);
+
+  rctx.font = fontSmall;
+  strokeText(ageText, startX + jobW + 16 + nameW + 16, nameLineY + nameLineH * 0.45);
+
+  // 真ん中: 住所（中央寄せ、縁取り白文字）
+  rctx.font = fontAddr;
+  const addrW = rctx.measureText(address).width;
+  strokeText(address, (vw - addrW) / 2, addrLineY);
+
+  // 一番上: 逮捕バッジ（左寄せ、白背景+黒文字）
+  rctx.font = fontBadge;
+  const badgeText = '逮捕';
+  const badgeTW = rctx.measureText(badgeText).width;
+  const badgeW = badgeTW + 40;
+  const badgeX = vw * 0.06;
+  rctx.fillStyle = '#fff';
+  rctx.fillRect(badgeX, badgeY, badgeW, badgeH);
+  rctx.fillStyle = '#000';
+  rctx.textBaseline = 'middle';
+  rctx.fillText(badgeText, badgeX + 20, badgeY + badgeH / 2);
+
+  // 停止して結果表示
+  stopCamera();
+  showScreen('result-screen');
+}
+
+function stopCamera() {
+  detecting = false;
+  if (stream) {
+    stream.getTracks().forEach(t => t.stop());
+    stream = null;
+  }
+  document.getElementById('detection-status').style.display = 'none';
+}
+
+// ===== 結果画面ボタン =====
+document.getElementById('retry-btn').addEventListener('click', () => {
+  showScreen('settings-screen');
+});
+
+document.getElementById('save-btn').addEventListener('click', () => {
+  const resultCanvas = document.getElementById('result-canvas');
+  const link = document.createElement('a');
+  link.download = (captureInfo.name || '名無し') + '容疑者.png';
+  link.href = resultCanvas.toDataURL('image/png');
+  link.click();
+});
+</script>
+</body>
+</html>
